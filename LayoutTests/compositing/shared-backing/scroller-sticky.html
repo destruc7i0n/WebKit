@@ -1,0 +1,26 @@
+<!DOCTYPE html><!-- webkit-test-runner [ useThreadedScrolling=true AsyncOverflowScrollingEnabled=true AsyncFrameScrollingEnabled=true ] -->
+<style>
+body { margin: 0; }
+#scroller { position: relative; width: 300px; height: 300px; overflow: hidden auto; scrollbar-width: none; }
+.item { position: absolute; top: 0; left: 0; width: 50px; height: 50px; transform: translateZ(0); }
+.row { position: relative; margin-left: 60px; width: 100px; height: 50px; }
+.child { position: absolute; top: 0; width: 100px; height: 50px; }
+</style>
+<div id="scroller">
+    <div class="item" style="top: 200px; background: red"></div>
+    <div style="position: sticky; top: 0; width: 50px; height: 50px; background: green"></div>
+    <div style="height: 2000px"></div>
+</div>
+<div id="mutation"></div>
+<script>
+document.documentElement.classList.add("reftest-wait");
+window.onload = async () => {
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    scroller.scrollTop = 200;
+    await new Promise(requestAnimationFrame);
+    mutation.style.transform = "translateZ(0)";
+    await new Promise(requestAnimationFrame);
+    document.documentElement.classList.remove("reftest-wait");
+};
+</script>

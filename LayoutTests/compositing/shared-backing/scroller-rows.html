@@ -1,0 +1,57 @@
+<!DOCTYPE html><!-- webkit-test-runner [ useThreadedScrolling=true AsyncOverflowScrollingEnabled=true AsyncFrameScrollingEnabled=true ] -->
+<style>
+#scroller { width: 300px; height: 300px; overflow: hidden auto; }
+.row { position: relative; height: 30px; }
+.item { position: absolute; top: 0; left: 0; width: 50px; height: 50px; background: blue; transform: translateZ(0); }
+</style>
+<div id="scroller"></div>
+<pre id="output"></pre>
+<script>
+if (window.testRunner) {
+    testRunner.dumpAsText();
+    testRunner.waitUntilDone();
+}
+
+function isComposited(element)
+{
+    try {
+        internals.layerIDForElement(element);
+        return true;
+    } catch (error) {
+        if (error.name !== "NotFoundError")
+            throw error;
+        return false;
+    }
+}
+
+async function measure(label, contents, position = "static", zIndex = "auto")
+{
+    scroller.style.position = position;
+    scroller.style.zIndex = zIndex;
+    scroller.innerHTML = contents + '<div style="height: 2000px"></div>';
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    if (!internals.scrollingNodeIDForNode(scroller).nodeIdentifier || !isComposited(scroller))
+        output.textContent += "FAIL: missing composited scrolling node\n";
+    const layers = Array.from(scroller.children).filter(isComposited).length;
+    output.textContent += label + ": " + layers + " composited children\n";
+}
+
+async function run()
+{
+    const rows = '<div class="row">x</div>'.repeat(60);
+    const item = '<div class="item"></div>';
+    await measure("Rows only", rows);
+    await measure("Item first", item + rows);
+    await measure("Positioned scroller", item + rows, "relative");
+    await measure("Stacking context", item + rows, "relative", "0");
+    await measure("Item last", rows + item);
+    await measure("Twelve items", '<div class="row" style="transform: translateZ(0)">t</div>'.repeat(12) + rows);
+    await measure("Sixty items", '<div class="row" style="transform: translateZ(0)">t</div>'.repeat(60) + rows);
+    scroller.remove();
+    output.textContent = output.textContent.trimEnd();
+}
+
+if (window.testRunner)
+    run().catch(error => output.textContent += error).finally(() => testRunner.notifyDone());
+</script>
