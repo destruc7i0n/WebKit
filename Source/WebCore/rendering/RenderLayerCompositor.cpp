@@ -2132,13 +2132,11 @@ void RenderLayerCompositor::updateBackingSharingAfterDescendantTraversal(Backing
     bool canBeBackingProvider = !layer.hasCompositingDescendant();
     if (canBeBackingProvider) {
         if (!sharingState.backingSharingStackingContext()) {
-            computeExtent(overlapMap, layer, layerExtent);
             sharingState.startBackingSharingSequence(layer, computeBackingSharingBounds(overlapMap, layer, layerExtent), *stackingContextAncestor);
             LOG_WITH_STREAM(Compositing, stream << TextStream::Repeat(depth * 2, ' ') << " - started sharing sequence with provider candidate " << &layer);
             return;
         }
 
-        computeExtent(overlapMap, layer, layerExtent);
         if (sharingState.isAdditionalProviderCandidate(stackingContextAncestor, layer)) {
             sharingState.addBackingSharingCandidate(layer, computeBackingSharingBounds(overlapMap, layer, layerExtent), *stackingContextAncestor, backingSharingSnapshot);
             LOG_WITH_STREAM(Compositing, stream << TextStream::Repeat(depth * 2, ' ') << " - added additional provider candidate " << &layer);
@@ -2944,6 +2942,11 @@ LayoutRect RenderLayerCompositor::computeBackingSharingBounds(const LayerOverlap
 
     // The extent of a transform animation already includes descendants.
     if (extent.hasTransformAnimation)
+        return extent.bounds;
+
+    // A leaf's overlap bounds already include its non-layer descendants' visual overflow.
+    if (!layer.firstChild() && !layer.hasFilter() && !layer.hasReflection()
+        && !layer.renderer().isDocumentElementRenderer() && !m_renderView->frameView().hasFlippedBlockRenderers())
         return extent.bounds;
 
     auto boundsWithDescendants = layer.calculateLayerBounds(&layer, { }, {
