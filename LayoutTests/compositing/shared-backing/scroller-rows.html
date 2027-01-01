@@ -48,6 +48,7 @@ async function run()
     await measure("Item last", rows + item);
     await measure("Twelve items", '<div class="row" style="transform: translateZ(0)">t</div>'.repeat(12) + rows);
     scroller.remove();
+    output.textContent = output.textContent.trimEnd();
 }
 
 if (window.testRunner)
