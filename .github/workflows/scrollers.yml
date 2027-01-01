@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 6
+          fetch-depth: 20
       - uses: actions/cache/restore@v4
         with:
           path: ~/ccache
@@ -63,8 +63,8 @@ jobs:
               git restore --source=4debb6b23bf3fba2f09ebb3e829859ef23b2b661 Source/WebCore/rendering/RenderLayerCompositor.{cpp,h}
               ninja -C WebKitBuild/Release -j4 WebKitTestRunner TestRunnerInjectedBundle WebProcess NetworkProcess
             fi
-            dbus-run-session -- Tools/Scripts/run-webkit-tests --gtk --release --no-build --no-show-results \
-              --additional-header='ThreadedScrollingEnabled=true AsyncOverflowScrollingEnabled=true AsyncFrameScrollingEnabled=true' \
+            dbus-run-session -- Tools/Scripts/run-webkit-tests --gtk --release --root=/webkit/WebKitBuild/Release --no-build --no-show-results \
+              --additional-header='useThreadedScrolling=true AsyncOverflowScrollingEnabled=true AsyncFrameScrollingEnabled=true' \
               --child-processes=2 --results-directory="/webkit/results/$mode" \
               compositing/shared-backing compositing/layer-creation compositing/overflow || echo "$mode exited $?"
             test -s results/$mode/full_results.json
