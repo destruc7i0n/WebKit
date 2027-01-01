@@ -433,8 +433,31 @@ static void clearBackingSharingLayerProviders(InlineWeakKeyListHashSet<RenderLay
     }
 }
 
-void RenderLayerBacking::setBackingSharingLayers(InlineWeakKeyListHashSet<RenderLayer>&& sharingLayers)
+void RenderLayerBacking::updateSharingOverlayHost(RenderLayer* host)
 {
+    if (m_sharingOverlayHost == host && !!host == !!m_sharingOverlay)
+        return;
+
+    if (m_sharingOverlay) {
+        willDestroyLayer(protect(m_sharingOverlay).get());
+        GraphicsLayer::unparentAndClear(m_sharingOverlay);
+    }
+    m_sharingOverlayHost = host;
+    if (host) {
+        m_sharingOverlay = createGraphicsLayer("shared scrolling rows"_s);
+        Ref overlay = *m_sharingOverlay;
+        overlay->setDrawsContent(true);
+        overlay->setPaintingPhase({ GraphicsLayerPaintingPhase::OverflowContents, GraphicsLayerPaintingPhase::Foreground });
+        host->setNeedsCompositingGeometryUpdate();
+    }
+    if (RefPtr contents = m_scrolledContentsLayer)
+        contents->setNeedsDisplay();
+    m_owningLayer->setNeedsCompositingGeometryUpdate();
+}
+
+void RenderLayerBacking::setBackingSharingLayers(InlineWeakKeyListHashSet<RenderLayer>&& sharingLayers, RenderLayer* overlayHost)
+{
+    updateSharingOverlayHost(sharingLayers.computeIsEmpty() ? nullptr : overlayHost);
     CheckedRef owningLayer = *m_owningLayer;
     bool sharingLayersChanged = m_backingSharingLayers.computeSize() != sharingLayers.computeSize();
     clearBackingSharingLayerProviders(m_backingSharingLayers, owningLayer, { UpdateBackingSharingFlags::DuringCompositingUpdate });
@@ -466,6 +489,8 @@ void RenderLayerBacking::clearBackingSharingLayers(OptionSet<UpdateBackingSharin
     // The owning layer may be getting destroyed, so it cannot be protected.
     SUPPRESS_UNCHECKED_ARG SUPPRESS_UNCOUNTED_ARG clearBackingSharingLayerProviders(m_backingSharingLayers, *m_owningLayer, flags);
     m_backingSharingLayers.clear();
+    if (m_sharingOverlay)
+        updateSharingOverlayHost(nullptr);
 }
 
 Ref<GraphicsLayer> RenderLayerBacking::createGraphicsLayer(const String& name, GraphicsLayer::Type layerType)
@@ -803,6 +828,7 @@ void RenderLayerBacking::destroyGraphicsLayers()
     GraphicsLayer::unparentAndClear(m_scrollContainerLayer);
     GraphicsLayer::unparentAndClear(m_clipEscapeLayer);
     GraphicsLayer::unparentAndClear(m_clipEscapeLayersContainer);
+    GraphicsLayer::unparentAndClear(m_sharingOverlay);
     GraphicsLayer::unparentAndClear(m_scrolledContentsLayer);
 #if USE(SYSTEM_PREVIEW) && ENABLE(MODEL_PROCESS)
     GraphicsLayer::unparentAndClear(m_systemPreviewBadgeLayer);
@@ -2073,6 +2099,11 @@ void RenderLayerBacking::updateGeometry(const RenderLayer* compositedAncestor)
         scrolledContentsLayer->setScrollOffset(scrollOffset, GraphicsLayer::ShouldSetNeedsDisplay::DoNotSet);
         scrolledContentsLayer->setOffsetFromRenderer(toLayoutSize(scrollContainerBox.location()) + scrollContainerSnapOffset, GraphicsLayer::ShouldSetNeedsDisplay::DoNotSet);
         
+        if (RefPtr overlay = m_sharingOverlay) {
+            overlay->setSize(scrollSize);
+            overlay->setScrollOffset(scrollOffset, GraphicsLayer::ShouldSetNeedsDisplay::DoNotSet);
+            overlay->setOffsetFromRenderer(scrolledContentsLayer->offsetFromRenderer());
+        }
         adjustTiledBackingCoverage();
     }
 
@@ -2258,6 +2289,17 @@ void RenderLayerBacking::updateScrollOffset(ScrollOffset scrollOffset)
 void RenderLayerBacking::updateAfterDescendants()
 {
     updateAnimationExtent();
+
+    if (CheckedPtr parent = m_owningLayer->parent()) {
+        if (auto* backing = parent->backing(); backing && backing->m_sharingOverlayHost.get() == m_owningLayer.get() && backing->m_sharingOverlay) {
+            Ref overlay = *backing->m_sharingOverlay;
+            Ref primary = *m_graphicsLayer;
+            if (overlay->parent() != primary.ptr())
+                primary->addChild(Ref { overlay.get() });
+            auto offset = FloatSize(m_owningLayer->offsetFromAncestor(parent.get())) + primary->offsetFromRenderer();
+            overlay->setPosition(FloatPoint(overlay->offsetFromRenderer() - toLayoutSize(overlay->scrollOffset()) - offset));
+        }
+    }
 
     // FIXME: this potentially duplicates work we did in updateConfiguration().
     PaintedContentsInfo contentsInfo(*this);
@@ -2979,6 +3021,9 @@ void RenderLayerBacking::updateEventRegion()
 
     if (m_scrolledContentsLayer)
         updateEventRegionForLayer(Ref { *m_scrolledContentsLayer });
+
+    if (RefPtr overlay = m_sharingOverlay)
+        updateEventRegionForLayer(*overlay);
 
     if (m_foregroundLayer)
         updateEventRegionForLayer(Ref { *m_foregroundLayer });
@@ -4967,6 +5012,8 @@ void RenderLayerBacking::setContentsNeedDisplay(GraphicsLayer::ShouldClipToLayer
 
     if (m_scrolledContentsLayer && m_scrolledContentsLayer->drawsContent())
         protect(m_scrolledContentsLayer)->setNeedsDisplay();
+    if (RefPtr overlay = m_sharingOverlay)
+        overlay->setNeedsDisplay();
 
     setNeedsFixedContainerEdgesUpdateIfNeeded();
 }
@@ -5027,6 +5074,8 @@ void RenderLayerBacking::setContentsNeedDisplayInRect(const LayoutRect& r, Graph
             scrollOffset = scrollableArea->scrollOffset();
         layerDirtyRect.move(-m_scrolledContentsLayer->offsetFromRenderer() + toLayoutSize(scrollOffset) - m_subpixelOffsetFromRenderer);
         protect(m_scrolledContentsLayer)->setNeedsDisplayInRect(layerDirtyRect, shouldClip);
+        if (RefPtr overlay = m_sharingOverlay)
+            overlay->setNeedsDisplayInRect(layerDirtyRect, shouldClip);
     }
 
     setNeedsFixedContainerEdgesUpdateIfNeeded();
@@ -5098,11 +5147,14 @@ void RenderLayerBacking::paintIntoLayer(const GraphicsLayer* graphicsLayer, Grap
         ASSERT(!m_owningLayer->m_usedTransparency);
     };
 
-    paintOneLayer(protect(*m_owningLayer), paintFlags);
+    if (graphicsLayer != m_sharingOverlay)
+        paintOneLayer(protect(*m_owningLayer), paintFlags);
     
     // FIXME: Need to check m_foregroundLayer, masking etc. webkit.org/b/197565.
     RefPtr<GraphicsLayer> destinationForSharingLayers = m_scrolledContentsLayer ? m_scrolledContentsLayer.get() : m_graphicsLayer.get();
 
+    if (m_sharingOverlay)
+        destinationForSharingLayers = m_sharingOverlay;
     if (graphicsLayer == destinationForSharingLayers) {
         OptionSet<RenderLayer::PaintLayerFlag> sharingLayerPaintFlags = {
             RenderLayer::PaintLayerFlag::PaintingCompositingBackgroundPhase,
@@ -5469,6 +5521,7 @@ void RenderLayerBacking::paintContents(const GraphicsLayer& graphicsLayer, Graph
         || &graphicsLayer == m_backgroundLayer.get()
         || &graphicsLayer == m_maskLayer.get()
         || &graphicsLayer == m_scrolledContentsLayer.get()
+        || &graphicsLayer == m_sharingOverlay.get()
         || svgSegmentRangeForGraphicsLayer(graphicsLayer)) {
 
         if (!graphicsLayer.paintingPhase().contains(GraphicsLayerPaintingPhase::OverflowContents))
@@ -6091,6 +6144,8 @@ double RenderLayerBacking::backingStoreMemoryEstimate() const
 
     if (m_scrolledContentsLayer)
         backingMemory += protect(m_scrolledContentsLayer)->backingStoreMemoryEstimate();
+    if (RefPtr overlay = m_sharingOverlay)
+        backingMemory += overlay->backingStoreMemoryEstimate();
 
     if (m_layerForHorizontalScrollbar)
         backingMemory += protect(m_layerForHorizontalScrollbar)->backingStoreMemoryEstimate();

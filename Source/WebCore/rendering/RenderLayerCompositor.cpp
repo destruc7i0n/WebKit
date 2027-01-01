@@ -334,6 +334,7 @@ public:
         InlineWeakPtr<RenderLayer> providerLayer;
         InlineWeakKeyListHashSet<RenderLayer> sharingLayers;
         LayoutRect absoluteBounds;
+        InlineWeakPtr<RenderLayer> overlayHost { nullptr };
     };
 
     NODELETE auto& backingProviderCandidates() LIFETIME_BOUND { return m_backingProviderCandidates; }
@@ -415,7 +416,7 @@ void RenderLayerCompositor::BackingSharingState::endBackingSharingSequence(Rende
 
     for (auto& candidate : candidates) {
         candidate.sharingLayers.remove(endLayer);
-        candidate.providerLayer->backing()->setBackingSharingLayers(WTF::move(candidate.sharingLayers));
+        candidate.providerLayer->backing()->setBackingSharingLayers(WTF::move(candidate.sharingLayers), candidate.overlayHost.get());
     }
     m_backingSharingStackingContext = nullptr;
     m_sequenceIdentifier = BackingSharingSequenceIdentifier::generate();
@@ -495,6 +496,28 @@ auto RenderLayerCompositor::BackingSharingState::backingProviderCandidateForLaye
             && !other.renderer().isStickilyPositioned();
     };
     bool layerScrollsWithProviderContents = scrollsWithProviderContents(layer);
+
+    // When an absolute child stays stationary, rows can scroll across it. Paint
+    // subsequent rows above it using the first composited row's scrolling clip.
+    auto isPlainRow = [&](const RenderLayer& row) {
+        return row.parent() == providerLayer.ptr() && row.renderer().parent() == &providerLayer->renderer()
+            && row.renderer().isRelativelyPositioned() && !row.isStackingContext()
+            && !row.renderer().hasNonVisibleOverflow() && !row.firstChild()
+            && scrollsWithProviderContents(row);
+    };
+    if (!candidateIndex && m_backingProviderCandidates.size() == 3 && isPlainRow(layer)) {
+        CheckedRef stationary = *m_backingProviderCandidates[1].providerLayer;
+        CheckedRef host = *m_backingProviderCandidates[2].providerLayer;
+        if (stationary->parent() == providerLayer.ptr() && stationary->renderer().isOutOfFlowPositioned()
+            && stationary->boxScrollingScope() != providerLayer->contentsScrollingScope()
+            && isPlainRow(host) && host->indirectCompositingReason() == IndirectCompositingReason::Overlap
+            && (candidate.overlayHost || candidate.sharingLayers.computeIsEmpty())) {
+            candidate.overlayHost = host.ptr();
+            return &candidate;
+        }
+    }
+    if (candidate.overlayHost)
+        return nullptr;
 
     // Check if any of the other candidates that are in front of the selected provider will
     // overlap the bounds of the layer to be added.
