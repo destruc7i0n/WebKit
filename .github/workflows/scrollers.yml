@@ -12,7 +12,9 @@ jobs:
     steps:
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift
+          if (( $(df --output=avail -BG / | tail -1 | tr -dc 0-9) < 60 )); then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift
+          fi
           df -h /
       - uses: actions/checkout@v4
         with:
@@ -38,7 +40,7 @@ jobs:
           export CC=clang CXX=clang++
           cmake -S . -B WebKitBuild/Release -GNinja -DPORT=GTK -DCMAKE_BUILD_TYPE=Release \
             -DDEVELOPER_MODE=ON -DENABLE_ASSERTS=ON -DENABLE_BUBBLEWRAP_SANDBOX=OFF \
-            -DCMAKE_CXX_FLAGS_RELEASE="-O1 -g0 -DNDEBUG" -DCMAKE_C_FLAGS_RELEASE="-O1 -g0 -DNDEBUG" \
+            -DCMAKE_CXX_FLAGS_RELEASE="-O1 -Wno-pass-failed -g0 -DNDEBUG" -DCMAKE_C_FLAGS_RELEASE="-O1 -Wno-pass-failed -g0 -DNDEBUG" \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
           cd WebKitBuild/Release
           ninja -t targets all | awk -F: '/^webkit.*gtkinjectedbundle:|^GPUProcess:/ {print $1}' > extras
