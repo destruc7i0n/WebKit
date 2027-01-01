@@ -37,6 +37,9 @@ jobs:
         run: |
           docker exec -i sdk bash -ex <<'BUILD'
           git config --global --add safe.directory /webkit
+          # Force compositing in both timing builds without serializing the layer tree.
+          sed -i '/return .*compositor())->layerTreeAsText(toLayerTreeAsTextOptions(flags));/i\    if (flags == 32768) { document.updateLayout(LayoutOptions::UpdateCompositingLayers); return String(); }' Source/WebCore/testing/Internals.cpp
+          grep 'flags == 32768' Source/WebCore/testing/Internals.cpp
           export CC=clang CXX=clang++
           cmake -S . -B WebKitBuild/Release -GNinja -DPORT=GTK -DCMAKE_BUILD_TYPE=Release \
             -DDEVELOPER_MODE=ON -DENABLE_ASSERTS=ON -DENABLE_BUBBLEWRAP_SANDBOX=OFF \
@@ -89,14 +92,14 @@ jobs:
                   const times = [];
                   for (let batch = 0; batch < 8; ++batch) {
                       const start = performance.now();
-                      for (let i = 0; i < 10; ++i) {
+                      for (let i = 0; i < 40; ++i) {
                           scroller.style.width = (300 + i % 2) + "px";
-                          testRunner.display();
+                          internals.layerTreeAsText(document, 32768);
                       }
                       if (batch)
                           times.push(+(performance.now() - start).toFixed(2));
                   }
-                  output.textContent += label + " updates=" + internals.compositingUpdateCount() + " ms per 10 resizes=" + JSON.stringify(times) + "\n";
+                  output.textContent += label + " updates=" + internals.compositingUpdateCount() + " ms per 40 resizes=" + JSON.stringify(times) + "\n";
               }
               scroller.remove();
           }
@@ -117,7 +120,8 @@ jobs:
             dbus-run-session -- Tools/Scripts/run-webkit-tests --gtk --release --root=/webkit/WebKitBuild/Release --no-build --no-show-results \
               --additional-header='useThreadedScrolling=true AsyncOverflowScrollingEnabled=true AsyncFrameScrollingEnabled=true' \
               --no-retry-failures --results-directory="/webkit/results/timing-$mode" compositing/row-timing.html || true
-            grep "ms per 10 resizes" results/timing-$mode/compositing/row-timing-actual.txt
+            cat results/timing-$mode/compositing/row-timing-actual.txt
+            test "$(grep -c 'updates=[1-9].*ms per 40 resizes' results/timing-$mode/compositing/row-timing-actual.txt)" = 6
           done
           TEST
       - uses: actions/upload-artifact@v4
