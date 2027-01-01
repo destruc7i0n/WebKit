@@ -67,7 +67,7 @@ jobs:
             fi
             dbus-run-session -- Tools/Scripts/run-webkit-tests --gtk --release --root=/webkit/WebKitBuild/Release --no-build --no-show-results \
               --additional-header='useThreadedScrolling=true AsyncOverflowScrollingEnabled=true AsyncFrameScrollingEnabled=true' \
-              --child-processes=2 --results-directory="/webkit/results/$mode" \
+              --verbose --child-processes=2 --results-directory="/webkit/results/$mode" \
               compositing/shared-backing compositing/layer-creation compositing/overflow || echo "$mode exited $?"
             test -s results/$mode/full_results.json
           done
@@ -77,3 +77,22 @@ jobs:
         with:
           name: comparison
           path: results
+      - name: Check new tests and compare existing outcomes
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          def outcomes(mode):
+              data = Path(f"results/{mode}/full_results.json").read_text()
+              suites = json.loads(data[data.index("{"):data.rindex("}") + 1])["tests"]["compositing"]
+              return {f"{suite}/{test}": result["actual"] for suite, tests in suites.items() for test, result in tests.items() if "actual" in result}
+
+          before, after = outcomes("baseline"), outcomes("patched")
+          for test in sorted(before.keys() | after.keys()):
+              if before.get(test, "PASS") != after.get(test, "PASS"):
+                  print(test, before.get(test, "PASS"), "->", after.get(test, "PASS"))
+          for test in Path("LayoutTests/compositing/shared-backing").glob("scroller-*.html"):
+              if not test.name.endswith("-expected.html"):
+                  assert after.get("shared-backing/" + test.name, "PASS") == "PASS", test
+          PY
