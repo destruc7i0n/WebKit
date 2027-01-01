@@ -358,7 +358,7 @@ public:
     }
 
     void addBackingSharingCandidate(RenderLayer& candidateLayer, LayoutRect candidateAbsoluteBounds, RenderLayer& candidateStackingContext, const std::optional<BackingSharingSnapshot>&);
-    NODELETE bool isAdditionalProviderCandidate(RenderLayer* stackingContextAncestor) const;
+    NODELETE bool isAdditionalProviderCandidate(RenderLayer* stackingContextAncestor, const RenderLayer& layer) const;
     void startBackingSharingSequence(RenderLayer& candidateLayer, LayoutRect candidateAbsoluteBounds, RenderLayer& candidateStackingContext);
     void endBackingSharingSequence(RenderLayer&);
 
@@ -375,6 +375,7 @@ private:
 
     void issuePendingRepaints();
 
+    static constexpr size_t maxProviderCandidates = 10;
     Vector<Provider> m_backingProviderCandidates;
     CheckedPtr<RenderLayer> m_backingSharingStackingContext;
     BackingSharingSequenceIdentifier m_sequenceIdentifier { BackingSharingSequenceIdentifier::generate() };
@@ -395,6 +396,15 @@ void RenderLayerCompositor::BackingSharingState::addBackingSharingCandidate(Rend
 {
     ASSERT_UNUSED(candidateStackingContext, m_backingSharingStackingContext == &candidateStackingContext);
     ASSERT(!m_backingProviderCandidates.containsIf([&](auto& candidate) { return candidate.providerLayer == &candidateLayer; }));
+
+    if (m_backingProviderCandidates.size() == maxProviderCandidates) {
+        // Leaf siblings cannot provide backing for later layers. Keep their combined
+        // bounds for overlap testing without growing the per-layer search.
+        ASSERT(isAdditionalProviderCandidate(&candidateStackingContext, candidateLayer));
+        m_backingProviderCandidates.last().absoluteBounds.unite(candidateAbsoluteBounds);
+        candidateLayer.backing()->clearBackingSharingLayers({ UpdateBackingSharingFlags::DuringCompositingUpdate });
+        return;
+    }
 
     // Inserts candidateLayer into the provider list in z-order, using the state snapshot that
     // was taken before any descendant layers were traversed.
@@ -555,7 +565,7 @@ auto RenderLayerCompositor::BackingSharingState::backingProviderForLayer(const R
     return nullptr;
 }
 
-bool RenderLayerCompositor::BackingSharingState::isAdditionalProviderCandidate(RenderLayer* stackingContextAncestor) const
+bool RenderLayerCompositor::BackingSharingState::isAdditionalProviderCandidate(RenderLayer* stackingContextAncestor, const RenderLayer& layer) const
 {
     ASSERT(!m_backingProviderCandidates.isEmpty());
     if (!stackingContextAncestor || stackingContextAncestor != m_backingSharingStackingContext)
@@ -564,9 +574,16 @@ bool RenderLayerCompositor::BackingSharingState::isAdditionalProviderCandidate(R
     if (!m_backingProviderCandidates[0].providerLayer->canUseCompositedScrolling())
         return false;
 
-    if (m_backingProviderCandidates.size() >= 10)
-        return false;
-    return true;
+    if (m_backingProviderCandidates.size() < maxProviderCandidates)
+        return true;
+
+    CheckedRef scroller = *m_backingProviderCandidates.first().providerLayer;
+    auto isScrollingLeaf = [&](const RenderLayer& candidate) {
+        return candidate.parent() == scroller.ptr() && !candidate.firstChild()
+            && candidate.boxScrollingScope() == scroller->contentsScrollingScope()
+            && !candidate.renderer().isStickilyPositioned();
+    };
+    return isScrollingLeaf(layer) && isScrollingLeaf(*m_backingProviderCandidates.last().providerLayer);
 }
 
 void RenderLayerCompositor::BackingSharingState::issuePendingRepaints()
@@ -2070,7 +2087,7 @@ std::optional<RenderLayerCompositor::BackingSharingSnapshot> RenderLayerComposit
         // If this layer is composited, we can only continue the sequence if it's a new provider candidate.
         // FIXME: Can this computeExtent() call be removed?
         computeExtent(overlapMap, layer, layerExtent);
-        return !sharingState.isAdditionalProviderCandidate(stackingContextAncestor);
+        return !sharingState.isAdditionalProviderCandidate(stackingContextAncestor, layer);
     }();
 
     // A layer that composites resets backing-sharing, since subsequent layers need to composite to overlap it.
@@ -2122,7 +2139,7 @@ void RenderLayerCompositor::updateBackingSharingAfterDescendantTraversal(Backing
         }
 
         computeExtent(overlapMap, layer, layerExtent);
-        if (sharingState.isAdditionalProviderCandidate(stackingContextAncestor)) {
+        if (sharingState.isAdditionalProviderCandidate(stackingContextAncestor, layer)) {
             sharingState.addBackingSharingCandidate(layer, computeBackingSharingBounds(overlapMap, layer, layerExtent), *stackingContextAncestor, backingSharingSnapshot);
             LOG_WITH_STREAM(Compositing, stream << TextStream::Repeat(depth * 2, ' ') << " - added additional provider candidate " << &layer);
             return;
