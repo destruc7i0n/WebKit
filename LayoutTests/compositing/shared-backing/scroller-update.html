@@ -1,0 +1,28 @@
+<!DOCTYPE html><!-- webkit-test-runner [ useThreadedScrolling=true AsyncOverflowScrollingEnabled=true AsyncFrameScrollingEnabled=true ] -->
+<html class="reftest-wait">
+<style>
+#scroller { position: relative; width: 300px; height: 300px; overflow: hidden auto; }
+#item { position: absolute; width: 50px; height: 50px; transform: translateZ(0); }
+.row { position: relative; height: 30px; }
+</style>
+<div id="scroller"><div id="item"></div></div>
+<div id="mutation"></div>
+<p>This test should not crash.</p>
+<script>
+if (window.testRunner)
+    testRunner.dumpAsText();
+
+scroller.insertAdjacentHTML("beforeend", '<div class="row"></div>'.repeat(60));
+window.onload = async () => {
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    scroller.scrollTop = 120;
+    scroller.children[4].style.transform = "translateZ(0)";
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    mutation.style.transform = "translateZ(0)";
+    await new Promise(requestAnimationFrame);
+    document.documentElement.classList.remove("reftest-wait");
+};
+</script>
+</html>
