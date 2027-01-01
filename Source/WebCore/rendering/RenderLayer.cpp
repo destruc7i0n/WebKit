@@ -6395,30 +6395,24 @@ LayoutRect RenderLayer::calculateLayerBounds(const RenderLayer* ancestorLayer, c
     LayerListMutationDetector mutationChecker(const_cast<RenderLayer&>(*this));
 #endif
 
-    auto computeLayersUnion = [this, &unionBounds, flags, descendantFlags] (const RenderLayer& childLayer) {
-        if (!(flags & IncludeCompositedDescendants) && (childLayer.isComposited() || childLayer.paintsIntoProvidedBacking()))
+    auto uniteLayerBounds = [&](LayerList layers) {
+        if (!layers.size())
             return;
-        LayoutRect childBounds = childLayer.calculateLayerBounds(this, childLayer.offsetFromAncestor(this), descendantFlags);
-        // Ignore child layer (and behave as if we had overflow: hidden) when it is positioned off the parent layer so much
-        // that we hit the max LayoutUnit value.
-        unionBounds.checkedUnite(childBounds);
+
+        for (auto& weakChildLayer : snapshotLayerList(layers)) {
+            CheckedPtr childLayer = weakChildLayer.get();
+            if (!childLayer)
+                continue;
+            if (!(flags & IncludeCompositedDescendants) && (childLayer->isComposited() || childLayer->paintsIntoProvidedBacking()))
+                continue;
+            // Ignore children positioned so far away that their bounds would overflow LayoutUnit.
+            unionBounds.checkedUnite(childLayer->calculateLayerBounds(this, childLayer->offsetFromAncestor(this), descendantFlags));
+        }
     };
 
-    // Walk snapshots; see snapshotLayerList().
-    for (auto& weakChildLayer : snapshotLayerList(negativeZOrderLayers())) {
-        if (CheckedPtr childLayer = weakChildLayer.get())
-            computeLayersUnion(*childLayer);
-    }
-
-    for (auto& weakChildLayer : snapshotLayerList(positiveZOrderLayers())) {
-        if (CheckedPtr childLayer = weakChildLayer.get())
-            computeLayersUnion(*childLayer);
-    }
-
-    for (auto& weakChildLayer : snapshotLayerList(normalFlowLayers())) {
-        if (CheckedPtr childLayer = weakChildLayer.get())
-            computeLayersUnion(*childLayer);
-    }
+    uniteLayerBounds(negativeZOrderLayers());
+    uniteLayerBounds(positiveZOrderLayers());
+    uniteLayerBounds(normalFlowLayers());
 
     if (flags.contains(IncludeFilterOutsets) || (flags.contains(IncludePaintedFilterOutsets) && shouldPaintWithFilters(flags & IncludeCompositedDescendants ? PaintBehavior::FlattenCompositingLayers : OptionSet<PaintBehavior>()))) {
         auto outsets = filterOutsets();
