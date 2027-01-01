@@ -468,12 +468,14 @@ auto RenderLayerCompositor::BackingSharingState::backingProviderCandidateForLaye
     }
 
     CheckedRef providerLayer = *candidate.providerLayer;
+    auto layerBounds = compositor.computeBackingSharingBounds(overlapMap, layer, overlap);
     LayoutRect overlapBounds = candidate.absoluteBounds;
     if (CheckedPtr scrollableArea = providerLayer->scrollableArea(); scrollableArea && providerLayer->canUseCompositedScrolling() && scrollableArea->hasScrollableHorizontalOverflow() != scrollableArea->hasScrollableVerticalOverflow()) {
         // If the provider uses composited scrolling but only supports scrolling
         // in one axis, we can use the clipped overlap bounds in the other axis,
         // when checking for overlap.
         auto clippedOverlapBounds = compositor.computeClippedOverlapBounds(overlapMap, layer, overlap);
+        clippedOverlapBounds.unite(layerBounds);
         LOG_WITH_STREAM(Compositing, stream << "Candidate provider supports composited scrolling in a single axis; using layer bounds in opposite axis: clippedOverlapBounds(" << clippedOverlapBounds << ")");
         if (scrollableArea->hasScrollableHorizontalOverflow()) {
             overlapBounds.setY(clippedOverlapBounds.y());
@@ -486,11 +488,20 @@ auto RenderLayerCompositor::BackingSharingState::backingProviderCandidateForLaye
 
     LOG_WITH_STREAM(Compositing, stream << "Provider: composited scroll(" << providerLayer->canUseCompositedScrolling() << ") scrollableArea(" << providerLayer->scrollableArea() << ") horizontalOverflow(" << (providerLayer->scrollableArea() && providerLayer->scrollableArea()->hasScrollableHorizontalOverflow()) << ") verticalOverflow(" << (providerLayer->scrollableArea() && providerLayer->scrollableArea()->hasScrollableVerticalOverflow()) << ")" << " overlapBounds(" << overlapBounds << ")");
 
+    // Layers inside the same scroller keep their relative positions when it scrolls, so their actual bounds can be compared.
+    auto scrollsWithProviderContents = [&](const RenderLayer& other) {
+        return providerLayer->canUseCompositedScrolling()
+            && other.boxScrollingScope() == providerLayer->contentsScrollingScope()
+            && !other.renderer().isStickilyPositioned();
+    };
+    bool layerScrollsWithProviderContents = scrollsWithProviderContents(layer);
+
     // Check if any of the other candidates that are in front of the selected provider will
     // overlap the bounds of the layer to be added.
     for (auto& provider : m_backingProviderCandidates.subspan(candidateIndex + 1)) {
         LOG_WITH_STREAM(Compositing, stream << "Considering " << provider.providerLayer  << " with bounds " << provider.absoluteBounds);
-        if (overlapBounds.intersects(provider.absoluteBounds)) {
+        bool canUseLayerBounds = layerScrollsWithProviderContents && scrollsWithProviderContents(*provider.providerLayer);
+        if ((canUseLayerBounds ? layerBounds : overlapBounds).intersects(provider.absoluteBounds)) {
             LOG_WITH_STREAM(Compositing, stream << "Aborting due to overlap");
             return nullptr;
         }
@@ -2080,14 +2091,14 @@ void RenderLayerCompositor::updateBackingSharingAfterDescendantTraversal(Backing
     if (canBeBackingProvider) {
         if (!sharingState.backingSharingStackingContext()) {
             computeExtent(overlapMap, layer, layerExtent);
-            sharingState.startBackingSharingSequence(layer, layerExtent.bounds, *stackingContextAncestor);
+            sharingState.startBackingSharingSequence(layer, computeBackingSharingBounds(overlapMap, layer, layerExtent), *stackingContextAncestor);
             LOG_WITH_STREAM(Compositing, stream << TextStream::Repeat(depth * 2, ' ') << " - started sharing sequence with provider candidate " << &layer);
             return;
         }
 
         computeExtent(overlapMap, layer, layerExtent);
         if (sharingState.isAdditionalProviderCandidate(stackingContextAncestor)) {
-            sharingState.addBackingSharingCandidate(layer, layerExtent.bounds, *stackingContextAncestor, backingSharingSnapshot);
+            sharingState.addBackingSharingCandidate(layer, computeBackingSharingBounds(overlapMap, layer, layerExtent), *stackingContextAncestor, backingSharingSnapshot);
             LOG_WITH_STREAM(Compositing, stream << TextStream::Repeat(depth * 2, ' ') << " - added additional provider candidate " << &layer);
             return;
         }
@@ -2880,6 +2891,26 @@ LayoutRect RenderLayerCompositor::computeClippedOverlapBounds(LayerOverlapMap& o
     }
 
     return clippedBounds;
+}
+
+// Descendants paint into the same backing as the layer, and can extend outside of its own bounds.
+LayoutRect RenderLayerCompositor::computeBackingSharingBounds(const LayerOverlapMap& overlapMap, const RenderLayer& layer, OverlapExtent& extent) const
+{
+    computeExtent(overlapMap, layer, extent);
+    if (extent.animationCausesExtentUncertainty)
+        return LayoutRect::infiniteRect();
+
+    // The extent of a transform animation already includes descendants.
+    if (extent.hasTransformAnimation)
+        return extent.bounds;
+
+    auto boundsWithDescendants = layer.calculateLayerBounds(&layer, { }, {
+        RenderLayer::UseLocalClipRectExcludingCompositingIfPossible,
+        RenderLayer::IncludeFilterOutsets,
+        RenderLayer::IncludeCompositedDescendants,
+        RenderLayer::UseFragmentBoxesExcludingCompositing
+    });
+    return unionRect(extent.bounds, enclosingLayoutRect(overlapMap.geometryMap().absoluteRect(boundsWithDescendants)));
 }
 
 void RenderLayerCompositor::addToOverlapMap(LayerOverlapMap& overlapMap, const RenderLayer& layer, OverlapExtent& extent) const
