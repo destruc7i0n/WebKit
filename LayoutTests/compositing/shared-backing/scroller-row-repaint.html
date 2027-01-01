@@ -1,0 +1,38 @@
+<!DOCTYPE html><!-- webkit-test-runner [ useThreadedScrolling=true AsyncOverflowScrollingEnabled=true AsyncFrameScrollingEnabled=true ] -->
+<html class="reftest-wait">
+<style>
+body { margin: 0; }
+#scroller { width: 300px; height: 300px; overflow: hidden auto; scrollbar-width: none; }
+#item { position: absolute; top: 0; left: 0; width: 50px; height: 50px; background: red; transform: translateZ(0); }
+.row { position: relative; width: 100px; height: 50px; background: green; }
+</style>
+<div id="scroller">
+    <div id="item"></div>
+    <div class="row"></div>
+    <div class="row"></div>
+    <div class="row"></div>
+    <div class="row" id="target" style="background: red"></div>
+    <div class="row"></div>
+    <div style="height: 2000px"></div>
+</div>
+<script>
+async function render()
+{
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+}
+
+window.onload = async () => {
+    await render();
+    scroller.scrollTop = 50;
+    await render();
+    scroller.querySelector(".row").remove();
+    await render();
+    scroller.scrollTop = 100;
+    await render();
+    target.style.background = "green";
+    await render();
+    document.documentElement.classList.remove("reftest-wait");
+};
+</script>
+</html>
