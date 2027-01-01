@@ -1423,9 +1423,11 @@ void RenderLayerCompositor::computeCompositingRequirements(RenderLayer* ancestor
     overlapMap.geometryMap().pushMappingsToAncestor(&layer, ancestorLayer, respectTransforms);
 
     InlineWeakPtr<RenderLayer> providedBackingLayer;
+    bool addedToSharingLayers = false;
     if (!willBeComposited && compositingState.subtreeIsCompositing && canBeComposited(layer)) {
         if (auto* provider = backingSharingState.backingProviderCandidateForLayer(layer, *this, overlapMap, layerExtent)) {
             provider->sharingLayers.add(layer);
+            addedToSharingLayers = true;
             LOG_WITH_STREAM(Compositing, stream << TextStream::Repeat(treeDepth * 2, ' ') << " " << &layer << " can share with " << backingSharingState.backingProviderCandidates());
             compositingReason = IndirectCompositingReason::None;
             providedBackingLayer = provider->providerLayer;
@@ -1652,6 +1654,11 @@ void RenderLayerCompositor::computeCompositingRequirements(RenderLayer* ancestor
 
     // Compute state passed to the caller.
     compositingState.updateWithDescendantStateAndLayer(currentState, layer, ancestorLayer, layerExtent);
+    // A layer selected for sharing can still become composited during descendant traversal.
+    if (addedToSharingLayers && layer.isComposited()) {
+        if (auto* provider = backingSharingState.backingProviderForLayer(layer))
+            provider->sharingLayers.remove(layer);
+    }
     updateBackingSharingAfterDescendantTraversal(backingSharingState, treeDepth, overlapMap, layer, layerExtent, protect(compositingState.stackingContextAncestor).get(), backingSharingSnapshot);
 
     needsCompositingStatusUpdate |= layer.backingProviderLayerAtEndOfCompositingUpdate() != providedBackingLayer;
@@ -2104,12 +2111,8 @@ void RenderLayerCompositor::updateBackingSharingAfterDescendantTraversal(Backing
     UNUSED_PARAM(depth);
     LOG_WITH_STREAM(Compositing, stream << TextStream::Repeat(depth * 2, ' ') << &layer << " updateBackingSharingAfterDescendantTraversal for layer - is composited " << layer.isComposited() << " has composited descendant " << layer.hasCompositingDescendant());
 
-    if (layer.isComposited()) {
-        // If this layer is being composited, clean up sharing-related state.
+    if (layer.isComposited())
         layer.disconnectFromBackingProviderLayer({ UpdateBackingSharingFlags::DuringCompositingUpdate });
-        for (auto& candidate : sharingState.backingProviderCandidates())
-            candidate.sharingLayers.remove(layer);
-    }
 
     // Backing sharing is constrained to layers in the same stacking context.
     if (&layer == sharingState.backingSharingStackingContext()) {
