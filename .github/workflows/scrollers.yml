@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 20
+          fetch-depth: 40
       - uses: actions/cache/restore@v4
         with:
           path: ~/ccache
@@ -62,7 +62,7 @@ jobs:
           docker exec -i sdk bash -ex <<'TEST'
           for mode in patched baseline; do
             if [ "$mode" = baseline ]; then
-              git restore --source=4debb6b23bf3fba2f09ebb3e829859ef23b2b661 Source/WebCore/rendering/RenderLayerCompositor.{cpp,h}
+              git restore --source=4debb6b23bf3fba2f09ebb3e829859ef23b2b661 Source/WebCore/rendering/RenderLayer{Compositor,Backing}.{cpp,h}
               ninja -C WebKitBuild/Release -j4 WebKitTestRunner TestRunnerInjectedBundle WebProcess NetworkProcess
             fi
             dbus-run-session -- Tools/Scripts/run-webkit-tests --gtk --release --root=/webkit/WebKitBuild/Release --no-build --no-show-results \
