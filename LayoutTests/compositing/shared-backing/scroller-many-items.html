@@ -1,0 +1,26 @@
+<!DOCTYPE html><!-- webkit-test-runner [ useThreadedScrolling=true AsyncOverflowScrollingEnabled=true AsyncFrameScrollingEnabled=true ] -->
+<html class="reftest-wait">
+<style>
+body { margin: 0; }
+#scroller { width: 300px; height: 150px; overflow: hidden auto; scrollbar-width: none; }
+.item { position: relative; height: 30px; transform: translateZ(0); }
+#last { background: red; }
+#row { position: relative; height: 30px; margin-top: -30px; background: green; }
+</style>
+<div id="scroller">
+    <div class="item" id="last"></div>
+    <div id="row"></div>
+    <div style="height: 1000px"></div>
+</div>
+<script>
+document.getElementById("last").insertAdjacentHTML("beforebegin", '<div class="item">x</div>'.repeat(11));
+window.onload = async () => {
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    scroller.scrollTop = 330;
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    document.documentElement.classList.remove("reftest-wait");
+};
+</script>
+</html>

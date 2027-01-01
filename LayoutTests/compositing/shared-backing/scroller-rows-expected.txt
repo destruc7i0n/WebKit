@@ -3,4 +3,5 @@ Item first: 2 composited children
 Positioned scroller: 3 composited children
 Stacking context: 3 composited children
 Item last: 1 composited children
-Twelve items: 72 composited children
+Twelve items: 12 composited children
+Sixty items: 60 composited children
