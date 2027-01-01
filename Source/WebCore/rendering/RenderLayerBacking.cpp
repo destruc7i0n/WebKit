@@ -2296,7 +2296,7 @@ void RenderLayerBacking::updateAfterDescendants()
             Ref overlay = *backing->m_sharingOverlay;
             Ref primary = *m_graphicsLayer;
             if (overlay->parent() != primary.ptr())
-                primary->addChild(Ref { overlay.get() });
+                primary->addChild(Ref { overlay });
             auto offset = FloatSize(m_owningLayer->offsetFromAncestor(parent.get())) + primary->offsetFromRenderer();
             overlay->setPosition(FloatPoint(overlay->offsetFromRenderer() - toLayoutSize(overlay->scrollOffset()) - offset));
         }

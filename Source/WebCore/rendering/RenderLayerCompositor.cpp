@@ -358,7 +358,7 @@ public:
     }
 
     void addBackingSharingCandidate(RenderLayer& candidateLayer, LayoutRect candidateAbsoluteBounds, RenderLayer& candidateStackingContext, const std::optional<BackingSharingSnapshot>&);
-    NODELETE bool isAdditionalProviderCandidate(RenderLayer* stackingContextAncestor, const RenderLayer& layer) const;
+    NODELETE bool isAdditionalProviderCandidate(RenderLayer* stackingContextAncestor, const RenderLayer&) const;
     void startBackingSharingSequence(RenderLayer& candidateLayer, LayoutRect candidateAbsoluteBounds, RenderLayer& candidateStackingContext);
     void endBackingSharingSequence(RenderLayer&);
 
