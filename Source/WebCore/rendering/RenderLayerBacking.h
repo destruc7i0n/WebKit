@@ -88,6 +88,7 @@ public:
 
     // Included layers are non-z-order descendant layers that are painted into this backing.
     const InlineWeakKeyListHashSet<RenderLayer>& backingSharingLayers() const LIFETIME_BOUND { return m_backingSharingLayers; }
+    RenderLayer* sharingOverlayHost() const { return m_sharingOverlayHost.get(); }
     void setBackingSharingLayers(InlineWeakKeyListHashSet<RenderLayer>&&, RenderLayer* overlayHost);
 
     bool hasBackingSharingLayers() const { return !m_backingSharingLayers.computeIsEmpty(); }
@@ -381,6 +382,7 @@ private:
 
     LayoutRect compositedBoundsIncludingMargin() const;
     
+    void updateSharingOverlayHost(RenderLayer*);
     Ref<GraphicsLayer> createGraphicsLayer(const String&, GraphicsLayerType = GraphicsLayerType::Normal);
 
     RenderLayerModelObject& renderer() const { return m_owningLayer->renderer(); }
@@ -535,7 +537,6 @@ private:
     InlineWeakKeyListHashSet<RenderLayer> m_backingSharingLayers;
     InlineWeakPtr<RenderLayer> m_sharingOverlayHost;
     RefPtr<GraphicsLayer> m_sharingOverlay;
-    void updateSharingOverlayHost(RenderLayer*);
 
     std::unique_ptr<LayerAncestorClippingStack> m_ancestorClippingStack; // Only used if we are clipped by an ancestor which is not a stacking context.
     std::unique_ptr<LayerAncestorClippingStack> m_overflowControlsHostLayerAncestorClippingStack; // Used when we have an overflow controls host layer which was reparented, and needs clipping by ancestors.

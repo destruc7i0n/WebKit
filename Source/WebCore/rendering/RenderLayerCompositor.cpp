@@ -537,8 +537,10 @@ auto RenderLayerCompositor::BackingSharingState::existingBackingProviderCandidat
 {
     ASSERT(layer.paintsIntoProvidedBacking());
     for (auto& candidate : m_backingProviderCandidates) {
-        if (layer.backingProviderLayer() == candidate.providerLayer.get())
+        if (layer.backingProviderLayer() == candidate.providerLayer.get()) {
+            candidate.overlayHost = candidate.providerLayer->backing()->sharingOverlayHost();
             return &candidate;
+        }
     }
     return nullptr;
 }

@@ -449,10 +449,10 @@ void RenderLayerBacking::updateSharingOverlayHost(RenderLayer* host)
         overlay->setDrawsContent(true);
         overlay->setPaintingPhase({ GraphicsLayerPaintingPhase::OverflowContents, GraphicsLayerPaintingPhase::Foreground });
         host->setNeedsCompositingGeometryUpdate();
+        m_owningLayer->setNeedsCompositingGeometryUpdate();
     }
     if (RefPtr contents = m_scrolledContentsLayer)
         contents->setNeedsDisplay();
-    m_owningLayer->setNeedsCompositingGeometryUpdate();
 }
 
 void RenderLayerBacking::setBackingSharingLayers(InlineWeakKeyListHashSet<RenderLayer>&& sharingLayers, RenderLayer* overlayHost)
@@ -2290,8 +2290,9 @@ void RenderLayerBacking::updateAfterDescendants()
 {
     updateAnimationExtent();
 
+    // The overlay paints in scroller coordinates but inherits this row's scroll proxy.
     if (CheckedPtr parent = m_owningLayer->parent()) {
-        if (auto* backing = parent->backing(); backing && backing->m_sharingOverlayHost.get() == m_owningLayer.get() && backing->m_sharingOverlay) {
+        if (auto* backing = parent->backing(); backing && backing->sharingOverlayHost() == m_owningLayer.get()) {
             Ref overlay = *backing->m_sharingOverlay;
             Ref primary = *m_graphicsLayer;
             if (overlay->parent() != primary.ptr())
@@ -5151,10 +5152,9 @@ void RenderLayerBacking::paintIntoLayer(const GraphicsLayer* graphicsLayer, Grap
         paintOneLayer(protect(*m_owningLayer), paintFlags);
     
     // FIXME: Need to check m_foregroundLayer, masking etc. webkit.org/b/197565.
-    RefPtr<GraphicsLayer> destinationForSharingLayers = m_scrolledContentsLayer ? m_scrolledContentsLayer.get() : m_graphicsLayer.get();
-
-    if (m_sharingOverlay)
-        destinationForSharingLayers = m_sharingOverlay;
+    RefPtr destinationForSharingLayers = m_sharingOverlay ? m_sharingOverlay : m_scrolledContentsLayer;
+    if (!destinationForSharingLayers)
+        destinationForSharingLayers = m_graphicsLayer;
     if (graphicsLayer == destinationForSharingLayers) {
         OptionSet<RenderLayer::PaintLayerFlag> sharingLayerPaintFlags = {
             RenderLayer::PaintLayerFlag::PaintingCompositingBackgroundPhase,
