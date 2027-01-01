@@ -60,6 +60,44 @@ jobs:
       - name: Compare
         run: |
           docker exec -i sdk bash -ex <<'TEST'
+          cat > LayoutTests/compositing/row-timing.html <<'HTML'
+          <!DOCTYPE html>
+          <style>
+          #scroller { width: 300px; height: 300px; overflow: hidden auto; }
+          .row { position: relative; height: 30px; }
+          .item { position: absolute; top: 0; left: 0; width: 50px; height: 50px; background: blue; transform: translateZ(0); }
+          </style>
+          <div id="scroller"></div><pre id="output"></pre>
+          <script>
+          testRunner.dumpAsText();
+          const rows = '<div class="row">x</div>'.repeat(60);
+          const item = '<div class="item"></div>';
+          const transformed = '<div class="row" style="transform: translateZ(0)">t</div>';
+          for (const [label, contents, position] of [
+              ["control", rows], ["static", item + rows], ["positioned", item + rows, "relative"],
+              ["twelve", transformed.repeat(12) + rows], ["sixty", transformed.repeat(60) + rows],
+              ["transforms only", transformed.repeat(120)]]) {
+              scroller.style.position = position || "static";
+              scroller.innerHTML = contents + '<div style="height: 2000px"></div>';
+              testRunner.display();
+              if (!internals.scrollingNodeIDForNode(scroller).nodeIdentifier)
+                  throw new Error("No scrolling node");
+              internals.startTrackingCompositingUpdates();
+              const times = [];
+              for (let batch = 0; batch < 8; ++batch) {
+                  const start = performance.now();
+                  for (let i = 0; i < 10; ++i) {
+                      scroller.style.width = (300 + i % 2) + "px";
+                      testRunner.display();
+                  }
+                  if (batch)
+                      times.push(+(performance.now() - start).toFixed(2));
+              }
+              output.textContent += label + " updates=" + internals.compositingUpdateCount() + " ms per 10 resizes=" + JSON.stringify(times) + "\n";
+          }
+          scroller.remove();
+          </script>
+          HTML
           for mode in patched baseline; do
             if [ "$mode" = baseline ]; then
               git restore --source=4debb6b23bf3fba2f09ebb3e829859ef23b2b661 Source/WebCore/rendering/RenderLayer{Compositor,Backing}.{cpp,h}
@@ -70,6 +108,10 @@ jobs:
               --verbose --child-processes=2 --results-directory="/webkit/results/$mode" \
               compositing/shared-backing compositing/layer-creation compositing/overflow || echo "$mode exited $?"
             test -s results/$mode/full_results.json
+            dbus-run-session -- Tools/Scripts/run-webkit-tests --gtk --release --root=/webkit/WebKitBuild/Release --no-build --no-show-results \
+              --additional-header='useThreadedScrolling=true AsyncOverflowScrollingEnabled=true AsyncFrameScrollingEnabled=true' \
+              --no-retry-failures --results-directory="/webkit/results/timing-$mode" compositing/row-timing.html || true
+            cat results/timing-$mode/compositing/row-timing-actual.txt
           done
           TEST
       - uses: actions/upload-artifact@v4
