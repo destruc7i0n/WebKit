@@ -90,13 +90,13 @@ jobs:
                       throw new Error("No scrolling node");
                   internals.startTrackingCompositingUpdates();
                   const times = [];
-                  for (let batch = 0; batch < 8; ++batch) {
+                  for (let batch = 0; batch < 16; ++batch) {
                       const start = performance.now();
                       for (let i = 0; i < 40; ++i) {
                           scroller.style.width = (300 + i % 2) + "px";
                           internals.layerTreeAsText(document, 32768);
                       }
-                      if (batch)
+                      if (batch >= 3)
                           times.push(+(performance.now() - start).toFixed(2));
                   }
                   output.textContent += label + " updates=" + internals.compositingUpdateCount() + " ms per 40 resizes=" + JSON.stringify(times) + "\n";
