@@ -335,6 +335,7 @@ public:
         InlineWeakKeyListHashSet<RenderLayer> sharingLayers;
         LayoutRect absoluteBounds;
         InlineWeakPtr<RenderLayer> overlayHost { nullptr };
+        bool canUseCompositedScrolling { providerLayer->canUseCompositedScrolling() };
     };
 
     NODELETE auto& backingProviderCandidates() LIFETIME_BOUND { return m_backingProviderCandidates; }
@@ -400,8 +401,7 @@ void RenderLayerCompositor::BackingSharingState::addBackingSharingCandidate(Rend
         // Leaf siblings cannot provide backing for later layers. Keep their combined
         // bounds for overlap testing without growing the per-layer search.
         m_backingProviderCandidates.last().absoluteBounds.unite(candidateAbsoluteBounds);
-        if (candidateLayer.backing()->hasBackingSharingLayers() || candidateLayer.backing()->sharingOverlayHost())
-            candidateLayer.backing()->clearBackingSharingLayers({ UpdateBackingSharingFlags::DuringCompositingUpdate });
+        candidateLayer.backing()->clearBackingSharingLayers({ UpdateBackingSharingFlags::DuringCompositingUpdate });
         return;
     }
 
@@ -471,7 +471,7 @@ auto RenderLayerCompositor::BackingSharingState::backingProviderCandidateForLaye
     // Only allow adding to providers that clip their descendants, unless there's only a single provider.
     // Unclipped providers in-front are tracked for overlap testing only.
     // FIXME: We could accumulate the union of the overlap bounds for a provider and its sharing layers to avoid this restriction.
-    if (m_backingProviderCandidates.size() > 1 && !candidate.providerLayer->canUseCompositedScrolling())
+    if (m_backingProviderCandidates.size() > 1 && !candidate.canUseCompositedScrolling)
         return nullptr;
 
     if (candidateIndex == m_backingProviderCandidates.size() - 1) {
@@ -482,7 +482,7 @@ auto RenderLayerCompositor::BackingSharingState::backingProviderCandidateForLaye
     CheckedRef providerLayer = *candidate.providerLayer;
     auto layerBounds = compositor.computeBackingSharingBounds(overlapMap, layer, overlap);
     LayoutRect overlapBounds = candidate.absoluteBounds;
-    if (CheckedPtr scrollableArea = providerLayer->scrollableArea(); scrollableArea && providerLayer->canUseCompositedScrolling() && scrollableArea->hasScrollableHorizontalOverflow() != scrollableArea->hasScrollableVerticalOverflow()) {
+    if (CheckedPtr scrollableArea = providerLayer->scrollableArea(); scrollableArea && scrollableArea->hasScrollableHorizontalOverflow() != scrollableArea->hasScrollableVerticalOverflow()) {
         // If the provider uses composited scrolling but only supports scrolling
         // in one axis, we can use the clipped overlap bounds in the other axis,
         // when checking for overlap.
@@ -498,12 +498,11 @@ auto RenderLayerCompositor::BackingSharingState::backingProviderCandidateForLaye
         }
     }
 
-    LOG_WITH_STREAM(Compositing, stream << "Provider: composited scroll(" << providerLayer->canUseCompositedScrolling() << ") scrollableArea(" << providerLayer->scrollableArea() << ") horizontalOverflow(" << (providerLayer->scrollableArea() && providerLayer->scrollableArea()->hasScrollableHorizontalOverflow()) << ") verticalOverflow(" << (providerLayer->scrollableArea() && providerLayer->scrollableArea()->hasScrollableVerticalOverflow()) << ")" << " overlapBounds(" << overlapBounds << ")");
+    LOG_WITH_STREAM(Compositing, stream << "Provider: composited scroll(" << candidate.canUseCompositedScrolling << ") scrollableArea(" << providerLayer->scrollableArea() << ") horizontalOverflow(" << (providerLayer->scrollableArea() && providerLayer->scrollableArea()->hasScrollableHorizontalOverflow()) << ") verticalOverflow(" << (providerLayer->scrollableArea() && providerLayer->scrollableArea()->hasScrollableVerticalOverflow()) << ")" << " overlapBounds(" << overlapBounds << ")");
 
     // Layers inside the same scroller keep their relative positions when it scrolls, so their actual bounds can be compared.
     auto scrollsWithProviderContents = [&](const RenderLayer& other) {
-        return providerLayer->canUseCompositedScrolling()
-            && other.boxScrollingScope() == providerLayer->contentsScrollingScope()
+        return other.boxScrollingScope() == providerLayer->contentsScrollingScope()
             && !other.renderer().isStickilyPositioned();
     };
     bool layerScrollsWithProviderContents = scrollsWithProviderContents(layer);
@@ -572,7 +571,7 @@ bool RenderLayerCompositor::BackingSharingState::isAdditionalProviderCandidate(R
     if (!stackingContextAncestor || stackingContextAncestor != m_backingSharingStackingContext)
         return false;
 
-    if (!m_backingProviderCandidates[0].providerLayer->canUseCompositedScrolling())
+    if (!m_backingProviderCandidates.first().canUseCompositedScrolling)
         return false;
 
     if (m_backingProviderCandidates.size() < maxProviderCandidates)
