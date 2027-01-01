@@ -1,0 +1,77 @@
+name: Scroller comparison
+on:
+  push:
+    branches: [backing-sharing-in-scrollers]
+permissions:
+  contents: read
+concurrency: scroller-build
+jobs:
+  gtk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift
+          df -h /
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 6
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/ccache
+          key: gtk-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: gtk-
+      - name: Start SDK
+        run: |
+          mkdir -p ~/ccache
+          docker run -d --name sdk --shm-size=2g -v "$PWD:/webkit" -w /webkit -v "$HOME/ccache:/cache" \
+            -e CCACHE_DIR=/cache -e CCACHE_MAXSIZE=8G -e CCACHE_COMPRESS=true \
+            -e WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 \
+            ghcr.io/igalia/wkdev-sdk:$(cat .wkdev-sdk-version) sleep infinity
+          df -h /
+      - name: Build GTK
+        run: |
+          docker exec -i sdk bash -ex <<'BUILD'
+          git config --global --add safe.directory /webkit
+          export CC=clang CXX=clang++
+          cmake -S . -B WebKitBuild/Release -GNinja -DPORT=GTK -DCMAKE_BUILD_TYPE=Release \
+            -DDEVELOPER_MODE=ON -DENABLE_ASSERTS=ON -DENABLE_BUBBLEWRAP_SANDBOX=OFF \
+            -DCMAKE_CXX_FLAGS_RELEASE="-O1 -g0 -DNDEBUG" -DCMAKE_C_FLAGS_RELEASE="-O1 -g0 -DNDEBUG" \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          cd WebKitBuild/Release
+          ninja -t targets all | awk -F: '/^webkit.*gtkinjectedbundle:|^GPUProcess:/ {print $1}' > extras
+          timeout -k 2m 295m ninja -j4 WebKitTestRunner TestRunnerInjectedBundle ImageDiff WebProcess NetworkProcess $(cat extras)
+          BUILD
+      - name: Cache statistics
+        if: always()
+        run: |
+          docker exec sdk ccache -s
+          sudo chown -R "$USER" ~/ccache
+          df -h /
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: ~/ccache
+          key: gtk-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Compare
+        run: |
+          docker exec -i sdk bash -ex <<'TEST'
+          for mode in patched baseline; do
+            if [ "$mode" = baseline ]; then
+              git restore --source=4debb6b23bf3fba2f09ebb3e829859ef23b2b661 Source/WebCore/rendering/RenderLayerCompositor.{cpp,h}
+              ninja -C WebKitBuild/Release -j4 WebKitTestRunner TestRunnerInjectedBundle WebProcess NetworkProcess
+            fi
+            dbus-run-session -- Tools/Scripts/run-webkit-tests --gtk --release --no-build --no-show-results \
+              --additional-header='ThreadedScrollingEnabled=true AsyncOverflowScrollingEnabled=true AsyncFrameScrollingEnabled=true' \
+              --child-processes=2 --results-directory="/webkit/results/$mode" \
+              compositing/shared-backing compositing/layer-creation compositing/overflow || echo "$mode exited $?"
+            test -s results/$mode/full_results.json
+          done
+          TEST
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: comparison
+          path: results
