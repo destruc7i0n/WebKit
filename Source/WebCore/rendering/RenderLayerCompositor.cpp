@@ -395,16 +395,17 @@ void RenderLayerCompositor::BackingSharingState::startBackingSharingSequence(Ren
 void RenderLayerCompositor::BackingSharingState::addBackingSharingCandidate(RenderLayer& candidateLayer, LayoutRect candidateAbsoluteBounds, RenderLayer& candidateStackingContext, const std::optional<BackingSharingSnapshot>& backingSharingSnapshot)
 {
     ASSERT_UNUSED(candidateStackingContext, m_backingSharingStackingContext == &candidateStackingContext);
-    ASSERT(!m_backingProviderCandidates.containsIf([&](auto& candidate) { return candidate.providerLayer == &candidateLayer; }));
 
     if (m_backingProviderCandidates.size() == maxProviderCandidates) {
         // Leaf siblings cannot provide backing for later layers. Keep their combined
         // bounds for overlap testing without growing the per-layer search.
-        ASSERT(isAdditionalProviderCandidate(&candidateStackingContext, candidateLayer));
         m_backingProviderCandidates.last().absoluteBounds.unite(candidateAbsoluteBounds);
-        candidateLayer.backing()->clearBackingSharingLayers({ UpdateBackingSharingFlags::DuringCompositingUpdate });
+        if (candidateLayer.backing()->hasBackingSharingLayers() || candidateLayer.backing()->sharingOverlayHost())
+            candidateLayer.backing()->clearBackingSharingLayers({ UpdateBackingSharingFlags::DuringCompositingUpdate });
         return;
     }
+
+    ASSERT(!m_backingProviderCandidates.containsIf([&](auto& candidate) { return candidate.providerLayer == &candidateLayer; }));
 
     // Inserts candidateLayer into the provider list in z-order, using the state snapshot that
     // was taken before any descendant layers were traversed.

@@ -2291,8 +2291,9 @@ void RenderLayerBacking::updateAfterDescendants()
     updateAnimationExtent();
 
     // The overlay paints in scroller coordinates but inherits this row's scroll proxy.
-    if (CheckedPtr parent = m_owningLayer->parent()) {
-        if (auto* backing = parent->backing(); backing && backing->sharingOverlayHost() == m_owningLayer.get()) {
+    if (m_owningLayer->indirectCompositingReason() == IndirectCompositingReason::Overlap) {
+        CheckedPtr parent = m_owningLayer->parent();
+        if (auto* backing = parent ? parent->backing() : nullptr; backing && backing->sharingOverlayHost() == m_owningLayer.get()) {
             Ref overlay = *backing->m_sharingOverlay;
             Ref primary = *m_graphicsLayer;
             if (overlay->parent() != primary.ptr())
