@@ -107,6 +107,9 @@ jobs:
           </script>
           HTML
           echo timing > LayoutTests/compositing/row-timing-expected.txt
+          build=WebKitBuild/Release
+          mkdir /tmp/patched /tmp/baseline
+          cp -a "$build/bin" "$build/lib" /tmp/patched/
           for mode in patched baseline; do
             if [ "$mode" = baseline ]; then
               git restore --source=4debb6b23bf3fba2f09ebb3e829859ef23b2b661 Source/WebCore/rendering/RenderLayer{Compositor,Backing}.{cpp,h}
@@ -117,11 +120,17 @@ jobs:
               --verbose --child-processes=2 --results-directory="/webkit/results/$mode" \
               compositing/shared-backing compositing/layer-creation compositing/overflow || echo "$mode exited $?"
             test -s results/$mode/full_results.json
+          done
+          mv "$build/bin" "$build/lib" /tmp/baseline/
+          for mode in patched baseline baseline patched baseline patched patched baseline; do
+            mv "/tmp/$mode/bin" "/tmp/$mode/lib" "$build/"
+            echo "Timing $mode"
             dbus-run-session -- Tools/Scripts/run-webkit-tests --gtk --release --root=/webkit/WebKitBuild/Release --no-build --no-show-results \
               --additional-header='useThreadedScrolling=true AsyncOverflowScrollingEnabled=true AsyncFrameScrollingEnabled=true' \
               --no-retry-failures --results-directory="/webkit/results/timing-$mode" compositing/row-timing.html || true
             cat results/timing-$mode/compositing/row-timing-actual.txt
             test "$(grep -c 'updates=[1-9].*ms per 40 resizes' results/timing-$mode/compositing/row-timing-actual.txt)" = 6
+            mv "$build/bin" "$build/lib" "/tmp/$mode/"
           done
           TEST
       - uses: actions/upload-artifact@v4
