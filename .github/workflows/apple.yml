@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        port: [ios-simulator]
+        port: [mac, ios-simulator]
     runs-on: xcode-27
     timeout-minutes: 360
     env:
@@ -22,6 +22,8 @@ jobs:
           df -h /
           xcodebuild -version
           xcrun simctl list runtimes
+          sudo xcode-select -s /Applications/Xcode_27.app
+          xcodebuild -version
           brew install ccache
           git config --global http.postBuffer 524288000
           python3 -m venv "$RUNNER_TEMP/cmake"
@@ -29,7 +31,7 @@ jobs:
           echo "$RUNNER_TEMP/cmake/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 10
           persist-credentials: false
           filter: blob:none
           sparse-checkout: |
@@ -57,11 +59,16 @@ jobs:
           cmake --version
           xcrun --sdk macosx cmake --version
           args=()
-          if [[ "$PORT" == ios-simulator ]]; then args+=(--ios-simulator); fi
+          targets="WebKitTestRunner TestRunnerInjectedBundle ImageDiff"
+          if [[ "$PORT" == ios-simulator ]]; then
+            args+=(--ios-simulator)
+          else
+            targets="$targets LayoutTestHelper WebProcess NetworkProcess GPUProcess"
+          fi
           python3 -c 'import subprocess,sys; sys.exit(subprocess.call(sys.argv[1:],timeout=18500))' \
             Tools/Scripts/build-webkit --cmake --release --use-ccache --no-swiftbrowser "${args[@]}" \
             --cmakeargs="-DENABLE_ASSERTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache" \
-            --makeargs="-j3 WebKitTestRunner TestRunnerInjectedBundle ImageDiff"
+            --makeargs="-j3 $targets"
       - if: always()
         run: |
           df -h .
@@ -73,12 +80,30 @@ jobs:
           key: apple-${{ matrix.port }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Test
         run: |
-          cmake --version
-          xcrun --sdk macosx cmake --version
           args=()
-          if [[ "$PORT" == ios-simulator ]]; then args+=(--ios-simulator); fi
-          Tools/Scripts/run-webkit-tests --cmake --release --no-build --no-show-results --child-processes=1 \
-            "${args[@]}" --results-directory="$PWD/results" compositing/shared-backing/scroller-relative-rows.html
+          build=WebKitBuild/cmake-mac/Release
+          sdk=macosx
+          targets="WebKitTestRunner TestRunnerInjectedBundle ImageDiff"
+          if [[ "$PORT" == ios-simulator ]]; then
+            sdk=iphonesimulator
+            build=WebKitBuild/cmake-iphonesimulator/Release
+            phone=$(xcrun simctl create ScrollerTest com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-0)
+            xcrun simctl bootstatus "$phone" -b
+            args+=(--ios-simulator --version=27.0 --udid="$phone")
+          else
+            targets="$targets LayoutTestHelper WebProcess NetworkProcess GPUProcess"
+          fi
+          for mode in patched baseline; do
+            if [[ "$mode" == baseline ]]; then
+              git restore --source=4debb6b2 Source/WebCore/rendering/RenderLayerCompositor.cpp
+              xcrun --sdk "$sdk" cmake --build "$build" --config Release -- -j3 $targets
+            fi
+            Tools/Scripts/run-webkit-tests --cmake --release --no-build --no-show-results --child-processes=1 --verbose \
+              "${args[@]}" --results-directory="$PWD/results/$mode" compositing/shared-backing/scroller-relative-rows.html || true
+            test -s results/$mode/full_results.json
+            cat results/$mode/compositing/shared-backing/scroller-relative-rows-actual.txt || true
+          done
+          test ! -e results/patched/compositing/shared-backing/scroller-relative-rows-actual.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
