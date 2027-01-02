@@ -468,8 +468,10 @@ auto RenderLayerCompositor::BackingSharingState::backingProviderCandidateForLaye
     }
 
     CheckedRef providerLayer = *candidate.providerLayer;
+    bool useLayerBounds = false;
     LayoutRect overlapBounds = candidate.absoluteBounds;
     if (CheckedPtr scrollableArea = providerLayer->scrollableArea(); scrollableArea && providerLayer->canUseCompositedScrolling() && scrollableArea->hasScrollableHorizontalOverflow() != scrollableArea->hasScrollableVerticalOverflow()) {
+        useLayerBounds = true;
         // If the provider uses composited scrolling but only supports scrolling
         // in one axis, we can use the clipped overlap bounds in the other axis,
         // when checking for overlap.
@@ -486,11 +488,21 @@ auto RenderLayerCompositor::BackingSharingState::backingProviderCandidateForLaye
 
     LOG_WITH_STREAM(Compositing, stream << "Provider: composited scroll(" << providerLayer->canUseCompositedScrolling() << ") scrollableArea(" << providerLayer->scrollableArea() << ") horizontalOverflow(" << (providerLayer->scrollableArea() && providerLayer->scrollableArea()->hasScrollableHorizontalOverflow()) << ") verticalOverflow(" << (providerLayer->scrollableArea() && providerLayer->scrollableArea()->hasScrollableVerticalOverflow()) << ")" << " overlapBounds(" << overlapBounds << ")");
 
+    // Leaf layers that scroll together keep their relative positions. Their extents
+    // need not cover every position they can reach while scrolling.
+    auto scrollsWithContents = [&](const RenderLayer& child) {
+        return child.parent() == providerLayer.ptr() && !child.firstChild()
+            && child.boxScrollingScope() == providerLayer->contentsScrollingScope()
+            && !child.renderer().isStickilyPositioned();
+    };
+    useLayerBounds = useLayerBounds && scrollsWithContents(layer) && !overlap.animationCausesExtentUncertainty;
+
     // Check if any of the other candidates that are in front of the selected provider will
     // overlap the bounds of the layer to be added.
     for (auto& provider : m_backingProviderCandidates.subspan(candidateIndex + 1)) {
         LOG_WITH_STREAM(Compositing, stream << "Considering " << provider.providerLayer  << " with bounds " << provider.absoluteBounds);
-        if (overlapBounds.intersects(provider.absoluteBounds)) {
+        auto& bounds = useLayerBounds && scrollsWithContents(*provider.providerLayer) ? overlap.bounds : overlapBounds;
+        if (bounds.intersects(provider.absoluteBounds)) {
             LOG_WITH_STREAM(Compositing, stream << "Aborting due to overlap");
             return nullptr;
         }
