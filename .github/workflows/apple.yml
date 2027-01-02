@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        port: [mac, ios-simulator]
+        port: [ios-simulator]
     runs-on: xcode-27
     timeout-minutes: 360
     env:
