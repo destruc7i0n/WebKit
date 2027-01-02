@@ -1,0 +1,41 @@
+<!DOCTYPE html><!-- webkit-test-runner [ useThreadedScrolling=true AsyncOverflowScrollingEnabled=true AsyncFrameScrollingEnabled=true ] -->
+<style>
+#scroller { height: 300px; overflow-y: scroll; }
+#item { transform: translate3d(0, 0, 0); }
+#rows > div { position: relative; }
+</style>
+<div id="scroller">
+    <div id="item"></div>
+    <p>List</p>
+    <div id="rows"></div>
+</div>
+<pre id="output"></pre>
+<script>
+function isComposited(element)
+{
+    try {
+        internals.layerIDForElement(element);
+        return true;
+    } catch (error) {
+        if (error.name !== "NotFoundError")
+            throw error;
+        return false;
+    }
+}
+
+rows.innerHTML = "<div>Row</div>".repeat(150);
+if (window.testRunner) {
+    testRunner.dumpAsText();
+    testRunner.waitUntilDone();
+    window.onload = async () => {
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        if (!internals.scrollingNodeIDForNode(scroller).nodeIdentifier || !isComposited(item))
+            output.textContent = "FAIL: expected async scrolling and a composited item";
+        else
+            output.textContent = "Composited rows: " + Array.from(rows.children).filter(isComposited).length;
+        scroller.remove();
+        testRunner.notifyDone();
+    };
+}
+</script>
