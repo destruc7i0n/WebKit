@@ -1,0 +1,76 @@
+name: Apple scroller tests
+on:
+  push:
+    branches: [scroller-apple-ci]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        port: [mac, ios-simulator]
+    runs-on: xcode-27
+    timeout-minutes: 360
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      CCACHE_MAXSIZE: 3500M
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      PORT: ${{ matrix.port }}
+    steps:
+      - run: |
+          df -h /
+          xcodebuild -version
+          xcrun simctl list runtimes
+          brew install ccache
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout: |
+            Source
+            Tools
+            WebKitLibraries
+            LayoutTests/compositing
+            LayoutTests/resources
+            LayoutTests/platform
+            LayoutTests/fast/js/resources
+            LayoutTests/http/conf
+            PerformanceTests/resources
+            Websites
+            JSTests/resources
+      - uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: apple-${{ matrix.port }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: apple-${{ matrix.port }}-
+      - name: Build
+        run: |
+          df -h .
+          args=()
+          if [[ "$PORT" == ios-simulator ]]; then args+=(--ios-simulator); fi
+          python3 -c 'import subprocess,sys; sys.exit(subprocess.call(sys.argv[1:],timeout=18500))' \
+            Tools/Scripts/build-webkit --cmake --release --use-ccache --no-swiftbrowser "${args[@]}" \
+            --cmakeargs="-DENABLE_ASSERTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache" \
+            --makeargs="-j3 WebKitTestRunner TestRunnerInjectedBundle ImageDiff WebProcess NetworkProcess GPUProcess"
+      - if: always()
+        run: |
+          df -h .
+          ccache -s
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .ccache
+          key: apple-${{ matrix.port }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Test
+        run: |
+          args=()
+          if [[ "$PORT" == ios-simulator ]]; then args+=(--ios-simulator); fi
+          Tools/Scripts/run-webkit-tests --release --no-build --no-show-results --child-processes=1 \
+            "${args[@]}" --results-directory="$PWD/results" compositing/shared-backing
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.port }}
+          path: results
