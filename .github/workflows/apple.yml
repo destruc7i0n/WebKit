@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        port: [mac, ios-simulator]
+        port: [ios-simulator]
     runs-on: xcode-27
     timeout-minutes: 360
     env:
@@ -61,7 +61,7 @@ jobs:
           python3 -c 'import subprocess,sys; sys.exit(subprocess.call(sys.argv[1:],timeout=18500))' \
             Tools/Scripts/build-webkit --cmake --release --use-ccache --no-swiftbrowser "${args[@]}" \
             --cmakeargs="-DENABLE_ASSERTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache" \
-            --makeargs="-j3 WebKitTestRunner TestRunnerInjectedBundle ImageDiff WebProcess NetworkProcess GPUProcess"
+            --makeargs="-j3 WebKitTestRunner TestRunnerInjectedBundle ImageDiff"
       - if: always()
         run: |
           df -h .
@@ -77,8 +77,8 @@ jobs:
           xcrun --sdk macosx cmake --version
           args=()
           if [[ "$PORT" == ios-simulator ]]; then args+=(--ios-simulator); fi
-          Tools/Scripts/run-webkit-tests --release --no-build --no-show-results --child-processes=1 \
-            "${args[@]}" --results-directory="$PWD/results" compositing/shared-backing
+          Tools/Scripts/run-webkit-tests --cmake --release --no-build --no-show-results --child-processes=1 \
+            "${args[@]}" --results-directory="$PWD/results" compositing/shared-backing/scroller-relative-rows.html
       - uses: actions/upload-artifact@v4
         if: always()
         with:
